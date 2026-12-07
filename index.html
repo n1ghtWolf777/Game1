@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>Танки-Бах!</title>
+<meta name="claude:search" content="Комиксная пошаговая артиллерийская игра для двоих онлайн: два танка в пустыне стреляют по очереди, учитывая угол, силу и ветер. Похоже на Pocket Tanks.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link href="https://fonts.googleapis.com/css2?family=Bangers&family=Russo+One&display=swap" rel="stylesheet">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--ink:#1b1b1b;--paper:#fff6dc;--sun:#ffd23f;--red:#e63946;--blue:#2a7de1}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;font-family:Bangers,'Russo One',Impact,sans-serif;letter-spacing:1px;color:var(--ink);background:#ff9f43 radial-gradient(rgba(0,0,0,.14) 22%,transparent 24%) 0 0/16px 16px;display:flex;justify-content:center;padding:8px}
+.box{background:var(--paper);border:4px solid var(--ink);border-radius:14px;box-shadow:5px 5px 0 var(--ink);padding:12px}
+.btn{font:inherit;font-size:22px;padding:8px 16px;border:4px solid var(--ink);border-radius:12px;background:var(--sun);box-shadow:4px 4px 0 var(--ink);color:var(--ink);cursor:pointer}
+.btn:active:not(:disabled){transform:translate(3px,3px);box-shadow:1px 1px 0 var(--ink)}
+.btn:disabled{opacity:.4}
+input{font:inherit;font-size:22px;border:4px solid var(--ink);border-radius:10px;padding:6px 10px;width:100%;background:#fff}
+#lobby{margin:auto;width:100%;max-width:420px;text-align:center;display:flex;flex-direction:column;gap:10px}
+h1{margin:0;font-size:52px;color:var(--red);-webkit-text-stroke:2px var(--ink);text-shadow:4px 4px 0 var(--ink);transform:rotate(-3deg)}
+#lobby p{margin:0;font-size:20px}
+.row{display:flex;gap:8px}
+a.btn{text-decoration:none;display:inline-block}
+#game{width:100%;max-width:900px;display:flex;flex-direction:column;gap:10px}
+#hud{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:8px;align-items:center;text-align:center}
+.chip{border:4px solid var(--ink);border-radius:12px;padding:4px;color:#fff;font-size:22px;-webkit-text-stroke:1px var(--ink);box-shadow:3px 3px 0 var(--ink);overflow:hidden;white-space:nowrap}
+#s0{background:var(--red)}#s1{background:var(--blue)}
+#mid{font-size:22px;line-height:1.1}#mid small{display:block;font-size:15px}
+canvas{width:100%;aspect-ratio:16/9;display:block;border:4px solid var(--ink);border-radius:12px;box-shadow:5px 5px 0 var(--ink);background:#7dd}
+#ctl{display:flex;flex-direction:column;gap:8px}
+#wp{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.w{font:inherit;font-size:16px;padding:6px 2px;border:3px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink)}
+.w.on{background:var(--sun);box-shadow:2px 2px 0 var(--ink)}.w:disabled{opacity:.35}
+label{display:flex;align-items:center;gap:10px;font-size:20px}label b{width:36px;text-align:right}
+input[type=range]{flex:1;padding:0;border:0;height:30px;accent-color:var(--red)}
+#fire{font-size:32px;background:var(--red);color:#fff;-webkit-text-stroke:1px var(--ink)}
+#end{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+#end .box{text-align:center;font-size:26px;display:flex;flex-direction:column;gap:12px}#end h2{margin:0;font-size:52px;color:var(--red);-webkit-text-stroke:2px var(--ink)}
+</style></head><body>
+<div id="lobby" class="box">
+  <h1>ТАНКИ-БАХ!</h1><p>Дуэль в пустыне для двоих</p>
+  <input id="name" maxlength="12" placeholder="Твоё имя">
+  <button class="btn" id="create">Создать игру</button>
+  <p>или войти по коду друга</p>
+  <div class="row"><input id="code" inputmode="numeric" maxlength="4" placeholder="1234"><button class="btn" id="join">Войти</button></div>
+  <p id="msg"></p>
+  <div id="share" hidden class="row" style="justify-content:center"><button class="btn" id="copy">Копировать ссылку</button><a class="btn" id="tg" target="_blank">В Telegram</a></div>
+</div>
+<div id="game" hidden>
+  <div id="hud"><div class="chip" id="s0"></div><div id="mid"></div><div class="chip" id="s1"></div></div>
+  <canvas id="c"></canvas>
+  <div id="ctl" class="box">
+    <div id="wp"></div>
+    <label>Угол <b id="av">45</b><input type="range" id="ang" min="0" max="180" value="45"></label>
+    <label>Сила <b id="pv">60</b><input type="range" id="pow" min="10" max="100" value="60"></label>
+    <button class="btn" id="fire">ОГОНЬ!</button>
+  </div>
+</div>
+<div id="end" hidden><div class="box"><h2 id="et"></h2><div id="es"></div><button class="btn" onclick="location.href=location.pathname">Играть снова</button></div></div>
+<script>
+try{Telegram.WebApp.ready();Telegram.WebApp.expand()}catch(e){}
+const W=800,H=450,G=.12,STEP=1000/60,INK='#1b1b1b',FONT="Bangers,'Russo One',Impact,sans-serif";
+const WEAPONS=[{n:'Снаряд',r:26,p:40,u:99,k:'s'},{n:'Бомба',r:48,p:75,u:2,k:'s'},{n:'Трио',r:22,p:32,u:3,k:'trio'},{n:'Рой',r:18,p:22,u:2,k:'swarm'}];
+const WORDS=['БАХ!','БУМ!','ТРАХ!','БДЫЩ!','КАБУМ!','ДЗЫНЬ!'],HITS=['ПОПАЛ!','ОЙ!','АЙ-ЯЙ!','ВОТ ЭТО ДА!'];
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+let ws,me=0,names=['',''],score=[0,0],turn=-1,wind=0,phase='idle',turnN=0,total=16,sel=0,wait=0,dirty=true,shk=0,SR;
+let surf=[],tanks=[],proj=[],fx=[],texts=[],deb=[],cacti=[],ammo=[[],[]],aim=[45,135],pw=[60,60];
+
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function layer(){const c=document.createElement('canvas');c.width=W*2;c.height=H*2;const x=c.getContext('2d');x.scale(2,2);x.lineJoin='round';return[c,x]}
+const [bg,b]=layer(),[ter,tg]=layer(),cv=$('c');cv.width=W*2;cv.height=H*2;const g=cv.getContext('2d');
+
+function setup(s){
+  const R=rng(s),p1=R()*6,p2=R()*6,p3=R()*6,bump=60+R()*60,base=300+R()*20;
+  surf=[];for(let x=0;x<W;x++){const d=(x-W/2)/100;surf.push(base-Math.sin(x*.007+p1)*28-Math.sin(x*.019+p2)*14-Math.sin(x*.05+p3)*4-bump*Math.exp(-d*d))}
+  tanks=[{x:90,vy:0,shake:0},{x:W-90,vy:0,shake:0}];tanks.forEach(t=>t.y=surf[t.x]);
+  cacti=[];for(let i=0;i<8;i++){const x=Math.floor(R()*W);if(Math.abs(x-90)<45||Math.abs(x-710)<45)continue;cacti.push({x,y:surf[x],s:.7+R()*.6})}
+  ammo=[WEAPONS.map(w=>w.u),WEAPONS.map(w=>w.u)];buildBg();dirty=true;
+}
+function rr(c,x,y,w,h,r,f){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=f;c.fill();c.stroke()}
+function buildBg(){
+  b.lineWidth=4;b.strokeStyle=INK;
+  const gr=b.createLinearGradient(0,0,0,H);gr.addColorStop(0,'#3fb8ff');gr.addColorStop(.65,'#ffe9a8');gr.addColorStop(1,'#ffd27a');b.fillStyle=gr;b.fillRect(0,0,W,H);
+  b.fillStyle='rgba(255,255,255,.4)';for(let y=0;y<240;y+=12)for(let x=(y/12%2)*6;x<W;x+=12){b.beginPath();b.arc(x,y,(240-y)/240*3.4,0,7);b.fill()}
+  b.save();b.translate(650,85);b.fillStyle='#ffd23f';b.beginPath();for(let i=0;i<24;i++){const a=i*Math.PI/12,r=i%2?50:76;b.lineTo(Math.cos(a)*r,Math.sin(a)*r)}b.closePath();b.fill();b.stroke();
+  b.beginPath();b.arc(0,0,38,0,7);b.fillStyle='#fff3a0';b.fill();b.stroke();b.fillStyle=INK;b.fillRect(-26,-12,22,14);b.fillRect(4,-12,22,14);b.fillRect(-6,-8,12,4);b.beginPath();b.arc(0,12,14,.15*Math.PI,.85*Math.PI);b.stroke();b.restore();
+  const cloud=(x,y,s)=>{const cs=[[0,0,20],[24,-9,26],[50,0,20],[25,8,18]];[4,0].forEach(o=>{b.fillStyle=o?INK:'#fff';cs.forEach(([dx,dy,r])=>{b.beginPath();b.arc(x+dx*s,y+dy*s,r*s+o,0,7);b.fill()})})};
+  cloud(80,70,1.1);cloud(330,45,.8);cloud(470,120,.9);
+  const mesa=(x,w,h,c)=>{b.fillStyle=c;b.beginPath();b.moveTo(x,390);b.lineTo(x+w*.1,390-h);b.lineTo(x+w*.9,390-h);b.lineTo(x+w,390);b.closePath();b.fill();b.stroke();b.fillStyle='rgba(0,0,0,.13)';b.fillRect(x+w*.12,390-h*.55,w*.76,h*.1);b.fillRect(x+w*.1,390-h*.25,w*.8,h*.08)};
+  mesa(120,170,130,'#e0763d');mesa(520,230,170,'#d8693a');mesa(330,110,90,'#ea8c4a');
+}
+function drawTer(){
+  tg.clearRect(0,0,W,H);const path=()=>{tg.beginPath();tg.moveTo(0,H+10);for(let x=0;x<W;x++)tg.lineTo(x,surf[x]);tg.lineTo(W-1,H+10);tg.closePath()};
+  path();const gr=tg.createLinearGradient(0,150,0,H);gr.addColorStop(0,'#f6c36a');gr.addColorStop(1,'#d8812f');tg.fillStyle=gr;tg.fill();
+  tg.save();tg.clip();tg.strokeStyle='rgba(120,55,0,.22)';tg.lineWidth=2;for(let i=-H;i<W;i+=16){tg.beginPath();tg.moveTo(i,H);tg.lineTo(i+H,0);tg.stroke()}
+  tg.strokeStyle='#ffe3a0';tg.lineWidth=4;tg.beginPath();for(let x=0;x<W;x+=2)tg.lineTo(x,surf[x]+8);tg.stroke();tg.restore();
+  path();tg.lineWidth=5;tg.strokeStyle=INK;tg.stroke();
+}
+function mk(x,y,vx,vy,o){return Object.assign({x,y,vx,vy,tr:[],age:0},o)}
+function boom(p){
+  const{x,y,r}=p;
+  for(let cx=Math.max(0,Math.floor(x-r));cx<=Math.min(W-1,Math.ceil(x+r));cx++){const dx=cx-x,d=Math.sqrt(Math.max(0,r*r-dx*dx));if(surf[cx]<y+d)surf[cx]=Math.min(H-6,y+d)}
+  tanks.forEach((t,i)=>{const d=Math.hypot(x-t.x,y-(t.y-10)),R=r+22;if(d<R){const pts=Math.max(1,Math.round(p.p*(1-d/R)));score[1-i]+=pts;t.shake=16;
+    texts.push({x:t.x,y:t.y-50,w:'+'+pts,t:0,rot:0,col:'#fff',fs:34});texts.push({x:t.x+(t.x<W/2?60:-60),y:t.y-80,w:HITS[(Math.abs(Math.round(x))+pts)%HITS.length],t:-6,rot:.12,col:'#ff4d6d',fs:34})}});
+  fx.push({x,y,r,t:0,sp:Array.from({length:14},()=>.75+Math.random()*.45),rot:Math.random()});
+  texts.push({x:Math.max(70,Math.min(W-70,x)),y:Math.max(45,y-r-18),w:WORDS[Math.floor(Math.random()*WORDS.length)],t:0,rot:(Math.random()-.5)*.5,col:'#ffd23f',fs:26+r*.6});
+  for(let i=0;i<10;i++)deb.push({x,y,vx:(Math.random()-.5)*5,vy:-Math.random()*5,l:40});
+  shk=Math.max(shk,r/4);dirty=true;
+  if(p.k==='swarm')for(let j=0;j<5;j++)proj.push(mk(x,y-4,(SR()-.5)*4,-(2+SR()*2.5),{r:16,p:20,k:'mini'}));
+}
+function step(){
+  for(let i=proj.length-1;i>=0;i--){const p=proj[i];
+    p.vx+=wind*.004;p.vy+=G;p.x+=p.vx;p.y+=p.vy;p.age++;p.tr.push([p.x,p.y]);if(p.tr.length>8)p.tr.shift();
+    if(p.k==='trio'&&p.vy>0&&p.age>5){proj.splice(i,1);[-1.5,0,1.5].forEach(d=>proj.push(mk(p.x,p.y,p.vx+d,p.vy,{r:22,p:32,k:'mini'})));continue}
+    if(p.x<-30||p.x>W+30||p.y>H+60){proj.splice(i,1);continue}
+    let hit=p.y>=surf[Math.max(0,Math.min(W-1,Math.round(p.x)))];
+    if(!hit)for(const t of tanks)if(Math.hypot(p.x-t.x,p.y-(t.y-12))<16)hit=true;
+    if(hit){proj.splice(i,1);boom(p)}
+  }
+  let falling=false;
+  tanks.forEach(t=>{const s=surf[t.x];if(t.y<s-.01){t.vy+=.2;t.y=Math.min(s,t.y+t.vy);falling=true}else{t.y=s;t.vy=0}if(t.shake>0)t.shake--});
+  fx.forEach(f=>f.t++);fx=fx.filter(f=>f.t<30);texts.forEach(t=>t.t++);texts=texts.filter(t=>t.t<60);
+  deb.forEach(d=>{d.vy+=.2;d.x+=d.vx;d.y+=d.vy;d.l--});deb=deb.filter(d=>d.l>0);shk*=.9;
+  if(phase==='flying'){if(!proj.length&&!falling){if(++wait>50){phase='wait';ws.send(JSON.stringify({t:'done'}));ui()}}else wait=0}
+}
+function shoot(m){
+  let wi=m.weapon;if(ammo[m.who][wi]<=0)wi=0;if(ammo[m.who][wi]<99)ammo[m.who][wi]--;
+  const t=tanks[m.who],w=WEAPONS[wi],a=m.angle*Math.PI/180,v=m.power*.11;aim[m.who]=m.angle;pw[m.who]=m.power;SR=rng(m.rs);
+  const mx=t.x+Math.cos(a)*32,my=t.y-19-Math.sin(a)*32;
+  proj.push(mk(mx,my,Math.cos(a)*v,-Math.sin(a)*v,{r:w.r,p:w.p,k:w.k}));
+  fx.push({x:mx,y:my,r:12,t:0,sp:Array.from({length:14},()=>.8+Math.random()*.4),rot:0});texts.push({x:mx,y:my-26,w:'ПФФ!',t:0,rot:-.2,col:'#fff',fs:24});
+  phase='flying';wait=0;ui();
+}
+function txt(s,x,y,fs,col,rot,sc){g.save();g.translate(x,y);g.rotate(rot);g.scale(sc,sc);g.font=fs+'px '+FONT;g.textAlign='center';g.textBaseline='middle';g.lineJoin='round';g.lineWidth=fs/4;g.strokeStyle=INK;g.strokeText(s,2,3);g.strokeText(s,0,0);g.fillStyle=col;g.fillText(s,0,0);g.restore()}
+function star(x,y,R,sp,rot){g.beginPath();for(let i=0;i<sp.length*2;i++){const a=i*Math.PI/sp.length+rot,r=i%2?R*.55:R*sp[i>>1];g.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r)}g.closePath()}
+function drawTank(t,i){
+  const c=i?'#2a7de1':'#e63946',sx=t.shake?(Math.random()-.5)*5:0,x=t.x+sx,y=t.y;g.lineWidth=3.5;g.strokeStyle=INK;
+  g.save();g.translate(x,y-19);g.rotate(-aim[i]*Math.PI/180);g.fillStyle='#555';g.fillRect(0,-4,30,8);g.strokeRect(0,-4,30,8);g.fillStyle='#222';g.fillRect(27,-6,7,12);g.strokeRect(27,-6,7,12);g.restore();
+  rr(g,x-23,y-10,46,12,6,'#333');[-15,0,15].forEach(k=>{g.beginPath();g.arc(x+k,y-4,4,0,7);g.fillStyle='#999';g.fill();g.lineWidth=2;g.stroke();g.lineWidth=3.5});
+  g.lineWidth=3.5;rr(g,x-19,y-21,38,14,5,c);g.beginPath();g.arc(x,y-20,11,Math.PI,0);g.closePath();g.fillStyle=c;g.fill();g.stroke();
+  const d=i?-1:1;[-4.5,4.5].forEach(k=>{g.beginPath();g.arc(x+k,y-24,3.6,0,7);g.fillStyle='#fff';g.fill();g.lineWidth=1.5;g.stroke();g.beginPath();g.arc(x+k+d*1.4,y-23.5,1.6,0,7);g.fillStyle=INK;g.fill()});
+  txt(names[i],x,y-46,17,'#fff',0,1);
+  if(turn===i&&phase==='aim'){const by=y-70+Math.sin(performance.now()/150)*3;g.lineWidth=3;g.beginPath();g.moveTo(x-9,by-10);g.lineTo(x+9,by-10);g.lineTo(x,by+2);g.closePath();g.fillStyle='#ffd23f';g.fill();g.stroke()}
+}
+function draw(){
+  g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,W,H);g.save();if(shk>.3)g.translate((Math.random()-.5)*shk*2,(Math.random()-.5)*shk*2);
+  g.lineJoin='round';g.drawImage(bg,0,0,W,H);g.drawImage(ter,0,0,W,H);
+  g.lineWidth=3;g.strokeStyle=INK;
+  cacti.forEach(c=>{if(surf[c.x]>c.y+2)return;g.save();g.translate(c.x,c.y+2);g.scale(c.s,c.s);const f='#3fa34d';
+    rr(g,-17,-27,12,7,3,f);rr(g,-17,-36,8,16,3,f);rr(g,5,-21,12,7,3,f);rr(g,9,-31,8,17,3,f);rr(g,-6,-42,12,46,6,f);g.restore()});
+  tanks.forEach(drawTank);
+  proj.forEach(p=>{p.tr.forEach(([x,y],i)=>{g.beginPath();g.arc(x,y,1+i*.5,0,7);g.fillStyle='rgba(255,255,255,.7)';g.fill()});
+    g.lineWidth=3;g.beginPath();g.arc(p.x,p.y,p.k==='mini'?4:p.r>40?8:6,0,7);g.fillStyle=p.r>40?'#444':'#ffd23f';g.fill();g.stroke()});
+  g.fillStyle='#c46a1e';deb.forEach(d=>g.fillRect(d.x,d.y,4,4));
+  fx.forEach(f=>{let s=f.t<5?f.t/5*1.15:f.t<10?1.15-(f.t-5)*.03:1;if(f.t>20)s*=(30-f.t)/10;const R=f.r*1.4*s;g.lineWidth=4;g.strokeStyle=INK;
+    star(f.x,f.y,R,f.sp,f.rot);g.fillStyle='#ff5a1f';g.fill();g.stroke();star(f.x,f.y,R*.68,f.sp,f.rot+.2);g.fillStyle='#ffd23f';g.fill();g.lineWidth=3;g.stroke();g.beginPath();g.arc(f.x,f.y,R*.3,0,7);g.fillStyle='#fff';g.fill()});
+  texts.forEach(t=>{if(t.t<0)return;let sc=t.t<6?t.t/6*1.3:t.t<10?1.3-(t.t-6)*.075:1;if(t.t>45)sc*=(60-t.t)/15;txt(t.w,t.x,t.y-(t.w[0]==='+'?t.t*.5:0),t.fs,t.col,t.rot,sc)});
+  g.restore();
+}
+let last=0,acc=0;
+function loop(ts){requestAnimationFrame(loop);acc+=Math.min(100,ts-last);last=ts;while(acc>=STEP){acc-=STEP;step()}if(dirty){drawTer();dirty=false}draw()}
+
+function ui(){
+  $('s0').textContent=names[0]+': '+score[0];$('s1').textContent=names[1]+': '+score[1];
+  const my=turn===me&&phase==='aim';
+  $('mid').innerHTML=`<div>${turn<0?'':turn===me?'ТВОЙ ХОД!':'ХОДИТ '+esc(names[turn])}</div><small>выстрел ${Math.min(turnN+1,total)}/${total} · ветер ${wind?(wind>0?'→':'←').repeat(Math.ceil(Math.abs(wind)/2)):''} ${Math.abs(wind)}</small>`;
+  [...$('wp').children].forEach((el,i)=>{const n=ammo[me][i];el.textContent=WEAPONS[i].n+' '+(n>=99?'∞':'×'+n);el.disabled=!my||n<=0;el.classList.toggle('on',sel===i)});
+  $('fire').disabled=!my;$('ang').disabled=$('pow').disabled=!my;
+}
+const lab=()=>{$('av').textContent=$('ang').value;$('pv').textContent=$('pow').value};
+$('ang').oninput=()=>{aim[me]=+$('ang').value;lab();ws.send(JSON.stringify({t:'aim',a:aim[me]}))};
+$('pow').oninput=()=>{pw[me]=+$('pow').value;lab()};
+$('fire').onclick=()=>{if(!(turn===me&&phase==='aim'))return;phase='sent';ws.send(JSON.stringify({t:'fire',angle:aim[me],power:pw[me],weapon:sel}));ui()};
+WEAPONS.forEach((w,i)=>{const e=document.createElement('button');e.className='w';e.onclick=()=>{sel=i;ui()};$('wp').appendChild(e)});
+
+const msg=s=>$('msg').textContent=s;
+function over(t,sub){$('et').textContent=t;$('es').textContent=sub||'';$('end').hidden=false}
+function connect(cb){
+  msg('Подключаюсь… (сервер может просыпаться до минуты)');
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+  ws.onopen=()=>{msg('');cb()};
+  ws.onerror=()=>msg('Не удалось подключиться');
+  ws.onclose=()=>{if($('end').hidden&&!$('game').hidden)over('Связь потеряна')};
+  ws.onmessage=e=>{const m=JSON.parse(e.data);
+    if(m.t==='created'){msg('Код игры: '+m.code+'. Ждём друга…');const url=location.origin+'/?room='+m.code;$('share').hidden=false;
+      $('copy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(url);$('copy').textContent='Скопировано!'};
+      $('tg').href='https://t.me/share/url?url='+encodeURIComponent(url)+'&text='+encodeURIComponent('Заходи в Танки-Бах!')}
+    else if(m.t==='err')msg(m.m);
+    else if(m.t==='start'){me=m.you;names=m.names;score=[0,0];aim=[45,135];pw=[60,60];setup(m.seed);$('lobby').hidden=true;$('game').hidden=false;ui();requestAnimationFrame(loop)}
+    else if(m.t==='turn'){turn=m.who;wind=m.wind;turnN=m.n;total=m.total;phase='aim';if(turn===me){if(ammo[me][sel]<=0)sel=0;$('ang').value=aim[me];$('pow').value=pw[me];lab()}ui()}
+    else if(m.t==='aim')aim[1-me]=m.a;
+    else if(m.t==='fire')shoot(m);
+    else if(m.t==='end'){const d=score[me]-score[1-me];over(d>0?'ПОБЕДА!':d<0?'ПОРАЖЕНИЕ':'НИЧЬЯ!',names[0]+' '+score[0]+' : '+score[1]+' '+names[1])}
+    else if(m.t==='left')over('Соперник вышел','Игра окончена')};
+}
+const nm=()=>$('name').value.trim()||'Игрок';
+$('create').onclick=()=>connect(()=>ws.send(JSON.stringify({t:'create',name:nm()})));
+$('join').onclick=()=>{const c=$('code').value.trim();if(!c)return msg('Введи код игры');connect(()=>ws.send(JSON.stringify({t:'join',code:c,name:nm()})))};
+const room=new URLSearchParams(location.search).get('room');if(room){$('code').value=room;msg('Тебя пригласили в игру '+room+'. Введи имя и жми «Войти»')}
+</script></body></html>
